@@ -1,0 +1,21 @@
+# Vivado / Vitis HLS build artifacts
+*.jou
+*.log
+*.str
+.Xil/
+vivado*.backup.*
+**/solution*/
+**/.autopilot/
+**/hls_prj*/
+*.wdb
+*.pb
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+
+# OS / editor
+.DS_Store
+.vscode/
