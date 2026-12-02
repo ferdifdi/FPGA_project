@@ -2,7 +2,7 @@
 
 A two-channel, phase-coherent digital I/Q (lock-in) receiver IP written in Vitis HLS. It measures the **amplitude and phase of a test tone** on a reference channel and a measurement channel. The ratio H = Y_meas / Y_ref is the quantity an antenna range or a VNA measures: a radiation pattern over angle, or S21 over frequency.
 
-**Team:** Ferdi Fadillah (ff2364), Marizsa Rahima Indra (mri3585), NYU, *Hardware Design* project.
+**Team:** Ferdi Fadillah (ff2364), Marizsa Rahima Indra (mri3585), NYU, *Advanced Hardware Design* project.
 
 > This README describes the design **as built** and is authoritative. The graded [initial plan](plans/initial_plan.md) is kept as a historical document. Every deviation from it is explained in [docs/design_log.md](docs/design_log.md). For a plain-language introduction, see [docs/overview.md](docs/overview.md).
 
