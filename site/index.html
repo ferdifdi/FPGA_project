@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPGA I/Q Receiver</title>
+<meta name="description" content="A two-channel, phase-coherent digital I/Q receiver IP in Vitis HLS for antenna and RF measurement. NYU Hardware Design project.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #fbfbfa; --surface: #ffffff; --text: #1c1d1f; --muted: #5d6168;
+    --border: #e4e4e1; --accent: #0b6e69; --accent-soft: #e3f1f0; --code-bg: #f3f3f1;
+    --ok: #1f7a3a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121416; --surface: #1a1d20; --text: #e8e9ea; --muted: #9ba0a6;
+      --border: #2c3035; --accent: #4fc1b9; --accent-soft: #17302e; --code-bg: #202428;
+      --ok: #5ccb7c;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121416; --surface: #1a1d20; --text: #e8e9ea; --muted: #9ba0a6;
+    --border: #2c3035; --accent: #4fc1b9; --accent-soft: #17302e; --code-bg: #202428;
+    --ok: #5ccb7c;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+  header { padding: 56px 0 32px; border-bottom: 1px solid var(--border); }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+  h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.15; margin: 10px 0 14px; letter-spacing: -.02em; }
+  .lede { color: var(--muted); font-size: 18px; max-width: 760px; margin: 0; }
+  .team { margin-top: 18px; font-size: 14px; color: var(--muted); }
+  .btns { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn { display: inline-block; padding: 9px 16px; border-radius: 8px; text-decoration: none; font-weight: 500; font-size: 15px;
+         border: 1px solid var(--border); color: var(--text); background: var(--surface); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  :root[data-theme="dark"] .btn.primary { color: #0d1514; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.primary { color: #0d1514; } }
+  section { padding: 40px 0; border-bottom: 1px solid var(--border); }
+  h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.01em; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .stat .v { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+  .stat .k { color: var(--muted); font-size: 14px; }
+  .note { background: var(--accent-soft); border-radius: 10px; padding: 14px 16px; font-size: 15px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  .tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  code, pre { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 13.5px; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 0; }
+  .pipe { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+  .blk { flex: 1 1 120px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-width: 120px; }
+  .blk b { display: block; font-size: 15px; }
+  .blk span { color: var(--muted); font-size: 13px; display: block; }
+  .blk .rate { color: var(--accent); font-family: "JetBrains Mono", monospace; font-size: 12px; margin-top: 6px; }
+  figure { margin: 0 0 26px; }
+  figure img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); background: #fff; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  .ok { color: var(--ok); font-weight: 600; }
+  ul.clean { padding-left: 20px; margin: 0; }
+  ul.clean li { margin: 6px 0; }
+  footer { padding: 32px 0 56px; color: var(--muted); font-size: 14px; }
+  a { color: var(--accent); }
+  .theme { position: fixed; top: 12px; right: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+           border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+</style>
+</head>
+<body>
+<button class="theme" id="theme" type="button" aria-label="Toggle colour theme">Theme</button>
+
+<header>
+  <div class="wrap">
+    <div class="eyebrow">NYU · Hardware Design · Project</div>
+    <h1>FPGA Digital I/Q Receiver for Antenna Measurement</h1>
+    <p class="lede">A two-channel, phase-coherent lock-in receiver IP in Vitis HLS. It measures the amplitude and phase of a test tone on a reference and a measurement channel. Their ratio is what an antenna range or a vector network analyzer measures.</p>
+    <div class="team">Ferdi Fadillah · Marizsa Rahima Indra</div>
+    <div class="btns">
+      <a class="btn primary" href="https://github.com/ferdifdi/FPGA_project">GitHub repository</a>
+      <a class="btn" href="https://github.com/ferdifdi/FPGA_project/blob/main/README.md">Technical README</a>
+      <a class="btn" href="https://github.com/ferdifdi/FPGA_project/blob/main/docs/overview.md">Plain-language overview</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section>
+  <h2>Key results</h2>
+  <p class="sub">Every number is backed by a committed report or test log in the repository.</p>
+  <div class="stats">
+    <div class="stat"><div class="v">266 MHz</div><div class="k">post-route clock on xczu9eg-2 (timing met at 250 MHz)</div></div>
+    <div class="stat"><div class="v">II = 1</div><div class="k">one ADC sample per clock, on both channels</div></div>
+    <div class="stat"><div class="v">15 DSP</div><div class="k">11.2k LUT (4.1%), 4 BRAM18</div></div>
+    <div class="stat"><div class="v">Bit-exact</div><div class="k">6/6 modules, 14/14 system scenarios, RTL co-simulation</div></div>
+    <div class="stat"><div class="v">0.0025°</div><div class="k">fixed-point phase floor of the ratio H</div></div>
+    <div class="stat"><div class="v">50×</div><div class="k">faster than the same algorithm in NumPy on an x86 server</div></div>
+  </div>
+  <p class="note" style="margin-top:18px">All results come from simulation: C-simulation, RTL co-simulation and Vivado implementation. No antenna range, RF instrument or board was used. The antenna is emulated with an analytic model.</p>
+</section>
+
+<section>
+  <h2>What it computes</h2>
+  <p class="sub">For each measurement point and each channel c (reference, measurement):</p>
+<pre>Y_c = (1/M) Σ FIR{ CIC{ x_c[n] · e^(−j2π f0 n / fs) } }      ≈ (a_c / 2) · e^(jφ_c)
+H   = Y_meas / Y_ref                                            source drift cancels</pre>
+  <p style="margin-top:16px">Sweeping the turntable angle gives the antenna <b>radiation pattern</b>. Sweeping f0 gives <b>S21 versus frequency</b>. At 250 MSa/s on two channels, the front end alone needs about 5 G operations per second without gaps, which is why it runs in hardware.</p>
+</section>
+
+<section>
+  <h2>Architecture</h2>
+  <p class="sub">Seven HLS processes in one <code>DATAFLOW</code> region, connected by <code>hls::stream</code> FIFOs. AXI4-Stream carries samples in and results out; AXI4-Lite carries control.</p>
+  <div class="pipe">
+    <div class="blk"><b>NCO</b><span>32-bit phase, 4096-entry sine ROM</span><div class="rate">fs · II=1</div></div>
+    <div class="blk"><b>Mixer</b><span>2 channels × I/Q, 22-bit</span><div class="rate">fs · II=1</div></div>
+    <div class="blk"><b>CIC</b><span>N=4, R=64, 46-bit, no multipliers</span><div class="rate">fs → fs/64</div></div>
+    <div class="blk"><b>FIR</b><span>32 taps, folded onto 4 MACs, ↓2</span><div class="rate">fs/64 → fs/128</div></div>
+    <div class="blk"><b>Averager</b><span>coherent sum of M = 2<sup>k</sup></span><div class="rate">once per point</div></div>
+    <div class="blk"><b>CORDIC</b><span>16 iterations, magnitude and phase</span><div class="rate">once per point</div></div>
+    <div class="blk"><b>Packer</b><span>4 words per point, TLAST</span><div class="rate">AXI4-Stream</div></div>
+  </div>
+  <ul class="clean" style="margin-top:18px">
+    <li><b>Rate split:</b> only the NCO, mixer and CIC run at the ADC rate. The FIR needs one output per 128 clocks, so it shares 4 multipliers across its 32 taps instead of using 128.</li>
+    <li><b>Shared NCO:</b> both channels are mixed with the same oscillator, so they are phase-coherent by construction and NCO errors cancel in H.</li>
+    <li><b>Bit widths chosen from measurement:</b> the mixer was widened from 18 to 22 bits after the −60 dB test failed. A per-stage sweep confirms each width.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Emulated antenna measurement</h2>
+  <p class="sub">A 4-element array antenna rotated through 180 angles in software, with a drifting source, run through the HLS C-simulation.</p>
+  <figure>
+    <img src="assets/emulated_pattern.png" alt="Measured versus true radiation pattern, phase, and error with the predicted 3-sigma band" loading="lazy">
+    <figcaption>Top: measured pattern (dots) on the true pattern. Bottom: errors stay inside the predicted 3σ band (normalized RMS error 1.00 for phase, 0.95 for amplitude). The main-lobe error is 0.002° and below 0.0001 dB.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>Uncertainty analysis</h2>
+  <p class="sub">Preparation for an IMEKO 2027 contribution: where each part of the measurement error comes from.</p>
+  <figure>
+    <img src="assets/noise_vs_averaging.png" alt="Phase and amplitude standard deviation versus averaging length for three SNRs, Monte Carlo against theory" loading="lazy">
+    <figcaption>Monte Carlo scatter (dots) versus the theory σ = √(κ / (N·SNR)) (lines). They agree within a ratio of 0.89–1.12 in all 21 cases.</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/bitwidth_sweep.png" alt="Error added by each fixed-point stage as its bit width is swept" loading="lazy">
+    <figcaption>One stage swept at a time, with all others at the design value (dotted line). The NCO's 0.036° single-channel error cancels in the ratio, leaving a 0.0025° floor set by the 16-bit phase output.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>Verification</h2>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Level</th><th>What</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Unit</td><td>Each module vs the bit-exact Python model (38,892 values)</td><td class="ok">6/6 bit-exact</td></tr>
+      <tr><td>System</td><td>IF 1–123 MHz, all quadrants, gain to −60 dB, noise, clipping, frequency offset, M = 1–4096</td><td class="ok">14/14 pass</td></tr>
+      <tr><td>RTL</td><td>Co-simulation of the generated Verilog in xsim</td><td class="ok">bit-exact, 9,216 samples in 9,320 cycles</td></tr>
+      <tr><td>Implementation</td><td>Vivado out-of-context place and route, 4 ns constraint</td><td class="ok">WNS +0.246 ns</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>Reproduce</h2>
+<pre>git clone https://github.com/ferdifdi/FPGA_project && cd FPGA_project
+source scripts/env.sh   # Vitis 2026.1 + Python with numpy/scipy/matplotlib
+make test               # unit + system tests
+make analysis           # uncertainty studies -> results/
+make hls                # synthesis, RTL co-sim, Vivado implementation</pre>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">Simulation-based project. Future work: RFSoC DAC→ADC loopback on real hardware. · <a href="https://github.com/ferdifdi/FPGA_project">Source on GitHub</a></div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement, btn = document.getElementById('theme');
+    try { var saved = localStorage.getItem('theme'); if (saved) root.setAttribute('data-theme', saved); } catch (e) {}
+    btn.addEventListener('click', function () {
+      var dark = root.getAttribute('data-theme') === 'dark' ||
+        (!root.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      var next = dark ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('theme', next); } catch (e) {}
+    });
+  })();
+</script>
+</body>
+</html>

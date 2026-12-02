@@ -75,3 +75,10 @@ hls: hls-csynth hls-cosim hls-impl hls-report
 
 clean:
 	rm -rf $(B)
+
+# ---------------------------------------------------------------- website
+# Static project page deployed on Vercel (see vercel.json). Preview locally:
+#   make site && python3 -m http.server -d site 8000
+site:
+	mkdir -p site/assets && cp results/*.png site/assets/
+.PHONY: site

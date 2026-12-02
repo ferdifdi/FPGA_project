@@ -190,6 +190,7 @@ analysis/            noise_vs_averaging.py, bitwidth_sweep.py, emulated_pattern.
 hls/                 Vitis HLS config template
 results/             committed evidence: test results, plots, HLS/Vivado reports
 scripts/             env.sh, collect_hls_reports.py
+site/                static project page for Vercel (vercel.json; `make site` to preview)
 ```
 
 ## Limitations and future work
