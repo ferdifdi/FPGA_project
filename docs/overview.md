@@ -4,7 +4,14 @@
 
 > **One sentence:** We build a tiny, very fast circuit that listens to an antenna and measures how strong its signal is and how "on-time" it is (its phase), so engineers can quickly check how good the antenna is.
 
-For the full technical definition, see [plans/initial_plan.md](../plans/initial_plan.md).
+For the full technical definition of the design as built, see the [README](../README.md).
+
+### What we ended up with, in plain words
+- **The circuit works in simulation, exactly.** Every output number matches our Python reference model bit for bit, first in the C++ simulation and then in a simulation of the generated hardware (RTL).
+- **It keeps up with the ADC.** It takes one new sample per clock tick on both channels, at 250 million samples per second.
+- **It is accurate.** The error it adds to the antenna ratio is typically below 0.002 dB and 0.005°. In our hardest test (a very weak signal with no noise) it was at most 0.05°. Antenna measurements typically need about 0.1 dB and 1°.
+- **It measured a virtual antenna correctly.** We "rotated" a computer model of a 4-element antenna through 180 angles. The circuit recovered its pattern, and the errors were exactly as large as our noise theory predicted.
+- **We know where every error comes from.** We changed the precision of each internal step one at a time and measured the effect. This is the part we plan to write up for IMEKO.
 
 ---
 

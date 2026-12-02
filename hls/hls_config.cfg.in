@@ -1,0 +1,21 @@
+# Vitis HLS 2026.1 configuration for the I/Q receiver IP.
+# @ROOT@ is replaced with the absolute repository path by the Makefile,
+# which writes the result to build/hls_config.cfg (make hls-csynth / hls-cosim / hls-impl).
+part=xczu9eg-ffvb1156-2-e
+
+[hls]
+clock=4ns
+clock_uncertainty=12%
+syn.top=iq_receiver
+syn.file=@ROOT@/src/iq_receiver.cpp
+syn.file_cflags=@ROOT@/src/iq_receiver.cpp,-std=c++17
+tb.file=@ROOT@/tests/tb_system.cpp
+tb.file_cflags=@ROOT@/tests/tb_system.cpp,-std=c++17
+# Co-simulation: 3 points, M=4, settle=20 (stimulus from tests/make_cosim_vectors.py)
+csim.argv=@ROOT@/build/cosim/stim.bin @ROOT@/build/cosim/out_csim.txt 0x18000000 2 20 3 @ROOT@/build/cosim/expected.txt
+cosim.argv=@ROOT@/build/cosim/stim.bin @ROOT@/build/cosim/out_rtl.txt 0x18000000 2 20 3 @ROOT@/build/cosim/expected.txt
+cosim.trace_level=none
+package.output.format=ip_catalog
+package.output.syn=false
+vivado.flow=impl
+vivado.clock=4

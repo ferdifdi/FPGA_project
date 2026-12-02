@@ -1,0 +1,24 @@
+
+
+Implementation tool: Xilinx Vivado v.2026.1
+Project:             hls
+Solution:            hls
+Device target:       xczu9eg-ffvb1156-2-e
+Report date:         Wed Dec 02 17:42:33 EST 2026
+
+#=== Post-Implementation Resource usage ===
+SLICE:            0
+LUT:          11236
+FF:           12235
+DSP:             15
+BRAM:             4
+URAM:             0
+LATCH:            0
+SRL:            166
+CLB:           2328
+
+#=== Final timing ===
+CP required:                     4.000
+CP achieved post-synthesis:      2.706
+CP achieved post-implementation: 3.754
+Timing met

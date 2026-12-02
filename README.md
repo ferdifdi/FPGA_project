@@ -1,25 +1,200 @@
 # FPGA Digital I/Q Receiver for Antenna Measurement
 
-A two-channel, phase-coherent digital I/Q (lock-in) receiver IP for FPGA (HLS). It measures the amplitude and phase of a test tone, which is the core signal path for antenna radiation-pattern and S21 measurement.
+A two-channel, phase-coherent digital I/Q (lock-in) receiver IP written in Vitis HLS. It measures the **amplitude and phase of a test tone** on a reference channel and a measurement channel. The ratio H = Y_meas / Y_ref is the quantity an antenna range or a VNA measures: a radiation pattern over angle, or S21 over frequency.
 
-**Team:** Ferdi Fadillah (ff2364), Marizsa Rahima Indra (mri3585)
+**Team:** Ferdi Fadillah (ff2364), Marizsa Rahima Indra (mri3585), NYU, *Hardware Design* project.
 
-> Status: planning stage. This README will describe the final implemented design.
+> This README describes the design **as built** and is authoritative. The graded [initial plan](plans/initial_plan.md) is kept as a historical document. Every deviation from it is explained in [docs/design_log.md](docs/design_log.md). For a plain-language introduction, see [docs/overview.md](docs/overview.md).
 
-## Documents
+## Key results
 
-| File | Content |
+| | Result | Evidence |
+|---|---|---|
+| Functional correctness | All 6 modules **bit-exact** vs the Python golden model. 14/14 system scenarios bit-exact and within tolerance. RTL co-simulation bit-exact. | [results/unit_tests.log](results/unit_tests.log), [results/system_tests.md](results/system_tests.md), [results/hls/cosim.rpt](results/hls/cosim.rpt) |
+| Throughput | Every sample-rate loop at **II = 1**: 1 sample/clock/channel. RTL co-sim: 9,320 cycles for 9,216 samples. | [results/hls/summary.md](results/hls/summary.md) |
+| Clock | **Timing met at 250 MHz after place and route**: WNS +0.246 ns, so 266 MHz is achievable (HLS estimate 284 MHz) | [results/hls/summary.md](results/hls/summary.md) |
+| Resources (post-route, xczu9eg-2) | 11,236 LUT (4.1%), 12,235 FF (2.2%), **15 DSP (0.6%)**, 4 BRAM18 (0.2%) | [results/hls/summary.md](results/hls/summary.md) |
+| Accuracy (fixed-point error of the ratio H) | ≤ 0.0015 dB / 0.05° on clean tones down to −60 dB; output-format phase floor 0.0027° | [results/system_tests.md](results/system_tests.md), [results/bitwidth_sweep.md](results/bitwidth_sweep.md) |
+| Noise behavior | Monte Carlo scatter matches √(κ/(N·SNR)) theory within a ratio of 0.89–1.12 over 21 (SNR, M) cases | [results/noise_vs_averaging.md](results/noise_vs_averaging.md) |
+| Emulated antenna measurement | 180-angle pattern through the HLS C-sim. Main-lobe error 0.002° / < 0.0001 dB. Errors consistent with the predicted σ (normalized RMS 1.00 / 0.95). | [results/emulated_pattern.md](results/emulated_pattern.md) |
+| vs software | 50× faster than the same algorithm in NumPy on an x86 server, and 9× faster than a bare NumPy DFT bin | [results/cpu_baseline.md](results/cpu_baseline.md) |
+
+Everything is **simulation-based**: no antenna range or RF instrument was available. See [Limitations](#limitations-and-future-work).
+
+---
+
+## 1. What the IP computes
+
+A CW tone at IF f0 reaches two ADC channels: the **reference** (a coupled copy of the source, ch0) and the **measurement** (the antenna under test, ch1). For each measurement point the IP returns, for each channel c,
+
+```
+Y_c = (1/M) Σ_m FIR{ CIC{ x_c[n] · e^(−j2π f0 n / fs) } }[m]      (complex, ≈ (a_c/2)·e^(jφ_c))
+A_c = |Y_c|,  θ_c = angle(Y_c)                                       (via CORDIC)
+```
+
+The PS forms H = (A_meas/A_ref)·e^(j(θ_meas − θ_ref)). Any amplitude or phase drift of the source is common to both channels and cancels. The operations per ADC sample are:
+
+| Stage | Operation | Fixed-point format |
+|---|---|---|
+| NCO | φ[n+1] = φ[n] + Δ mod 2³², with cos/sin from a 4096-entry LUT | 32-bit phase, s16 output |
+| Mixer | I = round(x·cos/2¹⁰), Q = round(−x·sin/2¹⁰) | s16 × s16 → s22 |
+| CIC | 4 integrators, decimate by 64, 4 combs; round(·/2²²) | s46 registers → s24 |
+| FIR | 32-tap CIC-compensation filter, decimate by 2 | Q1.17 taps, s24 output, saturating |
+| Averager | discard `settle`, sum M = 2^k, round(sum·2⁸/M) | 48-bit accumulator → s32 |
+| CORDIC | vectoring, 16 iterations, gain-corrected | u32 magnitude, s16 phase (Q1.15·π) |
+
+The full definitions, including rounding rules, are in [plans/modules.md](plans/modules.md). The reference implementation is `run_fixed` in [model/iq_model.py](model/iq_model.py), and the HLS code matches it bit for bit.
+
+**Why hardware.** At fs = 250 MSa/s on two channels, the mixer and CIC alone need about 5 G add/multiply operations per second. The IP processes every sample continuously. A CPU has to capture blocks and process them offline, which leaves gaps, and averaging time is exactly what sets the measurement uncertainty. The four I/Q streams are independent and identical, so they map onto parallel II = 1 pipelines. Sharing one NCO makes the two channels phase-coherent by construction.
+
+## 2. Interfaces
+
+| Port | Protocol | Content |
+|---|---|---|
+| `s_axis_adc` | AXI4-Stream, 32 bits | one beat per ADC clock: `[15:0]` ch0 (ref), `[31:16]` ch1 (meas), signed |
+| `m_axis_result` | AXI4-Stream, 32 bits, TLAST | 4 words per measurement point (below), then to AXI DMA → DDR |
+| `s_axi_ctrl` | AXI4-Lite | control and run parameters (below); `interrupt` on done |
+
+**AXI4-Lite register map** (generated by HLS; see [results/hls/csynth.rpt](results/hls/csynth.rpt)):
+
+| Offset | Register | Meaning |
+|---|---|---|
+| 0x00 | CTRL | bit0 ap_start, bit1 ap_done, bit2 ap_idle, bit3 ap_ready |
+| 0x04 / 0x08 / 0x0C | GIER / IP_IER / IP_ISR | interrupt enable and status |
+| 0x10 | `phase_inc` | NCO increment Δ = round(f0/fs·2³²) |
+| 0x18 | `avg_log2m` | M = 2^avg_log2m, 0 to 16 |
+| 0x20 | `settle` | decimated samples discarded per point (≥ 16; 24 recommended) |
+| 0x28 | `num_points` | measurement points per run |
+
+**Result record** (4 words per point, TLAST on word 3):
+
+| Word | Content |
 |---|---|
-| [plans/initial_plan.md](plans/initial_plan.md) | Initial plan: IP definition, math, architecture, interfaces |
-| [docs/overview.md](docs/overview.md) | Plain-language overview of the project |
-| [docs/literature_review.md](docs/literature_review.md) | Related work and research gap (IMEKO 2027 preparation) |
+| 0 | `[31:16]` point index, `[15:0]` flags: bit0 ch0 clipped, bit1 ch1 clipped, bit2 FIR saturated |
+| 1 | `mag_ref` (u32). Tone amplitude in ADC counts = mag / 16383.5 |
+| 2 | `mag_meas` (u32) |
+| 3 | `[31:16]` `phase_ref`, `[15:0]` `phase_meas` (s16, phase = value·π/2¹⁵ rad) |
 
-## Repository layout
+**Usage.** For a turntable measurement, the PS moves the turntable, writes the registers, sets `ap_start` with `num_points = 1`, and reads one record. For a frequency sweep or a continuously rotating table, it uses `num_points > 1`. The time per point is (settle + M)·128 / fs, for example 143 µs for M = 256 at 250 MSa/s.
+
+## 3. Architecture
 
 ```
-plans/    planning documents
-docs/     overview and literature review
-src/      HLS source (to be added)
-tests/    Python golden model and testbenches (to be added)
-results/  synthesis reports and simulation results (to be added)
+                 AXI4-Lite (phase_inc, avg_log2m, settle, num_points, start/done)
+                                       |
+ s_axis_adc --> [M3 mixer] <-- [M2 nco]            all arrows are hls::stream FIFOs,
+                   |   \______ clip flags ____________________________      all processes run
+                   v                                                  \     concurrently in
+              [M4 cic_decim] --> [M5 fir_comp] --> [M6 averager] --> [M7 cordic_stage] --> [M8 packer] --> m_axis_result
+               fs, II=1          fs/64, folded     fs/128, II=1       once per point          4 words/point
+                                      \___________ saturation flags ______________________/
 ```
+
+The top function is `iq_receiver` in [src/iq_receiver.cpp](src/iq_receiver.cpp#L335), with `#pragma HLS DATAFLOW` and AXI pragmas at [lines 341–348](src/iq_receiver.cpp#L341-L348). Every sub-module is a separate dataflow process and is unit-tested on its own.
+
+| Module | Code | Role |
+|---|---|---|
+| M2 `nco` | [L23](src/iq_receiver.cpp#L23) | phase accumulator + sine/cosine ROM |
+| M3 `mixer` | [L47](src/iq_receiver.cpp#L47) | 2-channel complex down-conversion, clip detection |
+| M4 `cic_decim` | [L93](src/iq_receiver.cpp#L93) | 4-lane CIC decimator (R = 64, N = 4) |
+| M5 `fir_comp` | [L151](src/iq_receiver.cpp#L151) | 4-lane CIC-compensation FIR, decimate by 2, saturation flag |
+| M6 `averager` | [L216](src/iq_receiver.cpp#L216) | coherent averaging (the lock-in integrator) |
+| M7 `cordic_stage` / `cordic_vec` | [L281](src/iq_receiver.cpp#L281), [L254](src/iq_receiver.cpp#L254) | magnitude and phase, 2 instances |
+| M8 `packer` | [L302](src/iq_receiver.cpp#L302) | result record on AXI4-Stream |
+
+The register file and sequencing (M1 in the plan) are the HLS `s_axilite` adapter plus per-process counters ([design log #2](docs/design_log.md)).
+
+### Efficiency considerations (and where they are in the code)
+
+- **Pipelining at the sample rate.** NCO, mixer and CIC loops have `#pragma HLS PIPELINE II=1` ([L31](src/iq_receiver.cpp#L31), [L58](src/iq_receiver.cpp#L58), [L114](src/iq_receiver.cpp#L114)). The csynth report confirms II = 1 for all of them. The mixer runs a single flattened loop over the whole run, so TREADY on the ADC stream never drops between points.
+- **Parallelism.** The 4 I/Q lanes are unrolled inside each process, and all 7 processes run concurrently under DATAFLOW.
+- **Pipelined CIC integrators.** Each integrator adds the previous cycle's value of the stage before it, so there is only one 46-bit adder per carry path ([L121–L126](src/iq_receiver.cpp#L121-L126)). The CIC uses no multipliers.
+- **Resource folding where the rate allows.** The FIR needs one output every 128 clocks, so one MAC per lane is time-shared over 32 taps (`FIR_MAC`, [L188–L196](src/iq_receiver.cpp#L188-L196)). That is 4 DSPs instead of 128, at about 48 cycles per output against a 128-cycle budget. The CORDIC runs once per point and is left unpipelined.
+- **Rate split at the decimation boundary.** Only M2–M4 run at fs. M5–M8 run 64× to 128× slower, so their FIFOs are 2–4 deep and their logic is small.
+- **Memory.** The only array in BRAM is the 4096×16 sine ROM (4 BRAM18). The FIR delay line and CIC registers are fully partitioned into registers (`ARRAY_PARTITION`, [L100](src/iq_receiver.cpp#L100), [L160](src/iq_receiver.cpp#L160)), because every tap is needed in the same cycle.
+- **Bit widths chosen from measurement, not by guess.** The mixer was widened from 18 to 22 bits after the −60 dB test failed. The sweep in [results/bitwidth_sweep.md](results/bitwidth_sweep.md) shows each stage is at or past its knee ([design log §1](docs/design_log.md#1-mixer-widened-from-18-to-22-bits-measured-not-guessed)).
+- **AMD IP alternatives.** DDS Compiler, CIC Compiler, FIR Compiler and CORDIC could replace M2, M4, M5 and M7. We wrote them in HLS so the C-simulation is bit-exact against our own model, which the uncertainty study depends on.
+
+## 4. Verification
+
+The verification plan is in [plans/testbench.md](plans/testbench.md).
+
+1. **Unit tests** ([tests/tb_unit.cpp](tests/tb_unit.cpp)): each module against golden-model vectors. **6/6 bit-exact**, 38,892 values in total ([results/unit_tests.log](results/unit_tests.log)).
+2. **System tests** ([tests/run_system_tests.py](tests/run_system_tests.py) + [tests/tb_system.cpp](tests/tb_system.cpp)): 14 scenarios covering IF from 1 to 123 MHz, all phase quadrants, gain to −60 dB, 20 dB SNR, clipping, a 2 kHz frequency offset, −80 dBFS, and M = 1 to 4096. **14/14 bit-exact and within tolerance** ([results/system_tests.md](results/system_tests.md)).
+3. **RTL co-simulation** (xsim, Verilog): RTL output equals the golden words, with a latency of 9,320 cycles for 9,216 samples ([results/hls/cosim.rpt](results/hls/cosim.rpt)).
+4. **Emulated antenna measurement**: a 4-element array AUT with source drift, 180 angles through the HLS C-sim. Bit-exact, and errors match the predicted uncertainty ([results/emulated_pattern.md](results/emulated_pattern.md)).
+
+![emulated pattern](results/emulated_pattern.png)
+
+## 5. Performance and resources
+
+Full tables: [results/hls/summary.md](results/hls/summary.md). Raw reports: [csynth.rpt](results/hls/csynth.rpt), [cosim.rpt](results/hls/cosim.rpt), [impl_export.rpt](results/hls/impl_export.rpt), [impl_timing_routed.rpt](results/hls/impl_timing_routed.rpt), [impl_utilization_routed.rpt](results/hls/impl_utilization_routed.rpt).
+
+| Metric | Goal (plan) | Achieved | Comment |
+|---|---|---|---|
+| II of sample-rate loops (NCO, mixer, CIC) | 1 | **1** | csynth. FIR MAC and averager loops are also II = 1. |
+| Clock | ≥ 250 MHz | **266 MHz post-route** (3.754 ns) | Vivado OOC on xczu9eg-2, 12% clock uncertainty during HLS |
+| Sustained input | 1 sample/clk/channel | **9,216 samples in 9,320 cycles** (RTL co-sim) | The 104-cycle difference is one-time pipeline fill and drain |
+| Throughput | 250 MSa/s × 2 channels | 250 MSa/s × 2 channels at the 4 ns constraint | 0.5 G samples/s in total |
+| Latency, last sample to result | small | about 100 cycles | FIR drain, then averager, CORDIC (33 cycles) and packer |
+| Time per point | (settle + M)·128/fs | 13 µs (M = 1) to 2.1 ms (M = 4096) | settle = 24 |
+| DSP | small | 15 | 4 mixer multipliers, 4 folded FIR MACs, the rest index/counter arithmetic |
+| Memory | no external memory | 4 BRAM18 (sine ROM) | everything else is in registers or FIFOs |
+
+Per-module csynth estimates (trip-count assumption 8,192 samples per point):
+
+| Module | Interval (cycles) | DSP | FF | LUT |
+|---|---|---|---|---|
+| nco | 8,198 | 4 | 355 | 792 |
+| mixer | 8,200 | 6 | 218 | 678 |
+| cic_decim | 8,199 | 2 | 2,650 | 5,016 |
+| fir_comp | 3,075 | 4 | 6,637 | 4,063 |
+| averager | 72 | – | 630 | 3,487 |
+| cordic_stage | 40 | – | 884 | 2,891 |
+| packer | 9 | – | 227 | 325 |
+
+The sample-rate modules (nco, mixer, cic_decim) each have an interval of about 8,192 cycles, which equals the number of samples. The slow-rate modules finish far inside that budget, so the dataflow pipeline is limited only by the input rate. The largest consumers are the CIC (16 × 46-bit registers plus combs) and the FIR delay line (4 × 32 × 24-bit registers).
+
+**Measurement speed vs uncertainty** ([results/noise_vs_averaging.md](results/noise_vs_averaging.md)). The phase scatter follows σ = √(κ/(N·SNR)) with N = 128·M, down to a 0.0027° floor set by the 16-bit phase word. For example, at 20 dB SNR per sample, σ∠H = 0.1° needs M = 32. That is 29 µs per point, or about 2 s of acquisition for a 360-angle × 201-frequency pattern.
+
+## 6. Uncertainty analysis (IMEKO 2027 preparation)
+
+- [results/noise_vs_averaging.md](results/noise_vs_averaging.md): Monte Carlo vs theory, plus a planning table.
+- [results/bitwidth_sweep.md](results/bitwidth_sweep.md): error added by each fixed-point stage, one stage at a time. **Main finding:** the dominant single-channel error, NCO phase truncation at 0.036°, **cancels in the ratio** because both channels share one NCO. The ratio error is then about 0.0025°, which is limited by the 16-bit phase output.
+- [docs/literature_review.md](docs/literature_review.md): related work and how these results address the gaps.
+
+## 7. Reproducing the results
+
+Requirements: Vitis/Vivado 2026.1 (for synthesis only), g++ with C++17, and Python 3 with numpy, scipy and matplotlib ([requirements.txt](requirements.txt)).
+
+```bash
+source scripts/env.sh     # tool paths; on NYU ECS servers it uses the Python bundled with Vitis
+make test                 # unit + system tests (C-simulation, about 10 s)
+make analysis             # noise, bit-width, emulated pattern, CPU baseline -> results/ (about 1 min)
+make hls                  # csynth + RTL co-sim + Vivado OOC implementation + collect reports (about 15 min)
+```
+
+`make tables` regenerates [src/iq_tables.h](src/iq_tables.h) (sine LUT, FIR taps, CORDIC table) from [model/gen_tables.py](model/gen_tables.py). The HLS flow is configured by [hls/hls_config.cfg.in](hls/hls_config.cfg.in).
+
+## 8. Repository layout
+
+```
+README.md            this file (authoritative)
+Makefile             test / analysis / hls flow
+plans/               initial_plan.md (historical), modules.md, testbench.md, milestones.md
+docs/                overview.md (plain language), design_log.md, literature_review.md
+model/               params.py (bit widths), gen_tables.py, iq_model.py (golden models)
+src/                 iq_receiver.cpp/.h (HLS), iq_tables.h (generated)
+tests/               tb_unit.cpp, tb_system.cpp, vector generators, run_system_tests.py
+analysis/            noise_vs_averaging.py, bitwidth_sweep.py, emulated_pattern.py, cpu_baseline.py
+hls/                 Vitis HLS config template
+results/             committed evidence: test results, plots, HLS/Vivado reports
+scripts/             env.sh, collect_hls_reports.py
+```
+
+## Limitations and future work
+
+- **Simulation only.** No antenna range, RF instrument or board was used. The analog front end (ADC nonlinearity, clock jitter, crosstalk between channels, cable drift) is out of scope. The planned **RFSoC DAC→ADC loopback** test is the next step.
+- **Device.** Synthesized for xczu9eg-2, because RFSoC device files were not installed. It has the same UltraScale+ fabric and speed grade.
+- **Input rate.** The IP takes 1 sample per clock per channel. An RFSoC ADC at several GSa/s delivers several samples per clock, so it would need either its hard DDC to decimate first, or a polyphase (multi-sample-per-clock) front end.
+- **Integer-period averaging.** Averaging over M samples equals a sinc filter, so interference falling between its nulls is only partly rejected. A windowed average is a possible extension.

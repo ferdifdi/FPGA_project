@@ -1,5 +1,7 @@
 # Initial Plan: FPGA Digital I/Q Receiver for Antenna Measurement
 
+> **Historical document.** This is the graded initial plan, kept unchanged. The design as built is described in the [README](../README.md). Every difference from this plan is listed with its reason in [docs/design_log.md](../docs/design_log.md). The main differences are: 22-bit mixer instead of 18-bit; standard HLS control registers instead of the custom `CTRL`/`STATUS`/`POINT_ACK` map; no wait-per-point mode; magnitude as an unsigned integer with a fixed scale instead of Q16.16; and synthesis for xczu9eg because no RFSoC device files were available.
+
 ## 1. Project Team
 
 | Name | NetID |

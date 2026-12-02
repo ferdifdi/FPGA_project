@@ -82,6 +82,18 @@ From the papers above, five gaps appear:
 ### Proposed one-line contribution (for the abstract)
 > *We present an FPGA-based, two-channel, phase-coherent digital I/Q receiver for antenna measurement that processes every ADC sample on-chip, together with a per-stage fixed-point uncertainty budget and a model of measurement speed versus uncertainty, which existing low-cost FPGA lock-in and SDR-based antenna systems do not provide. The receiver is validated by bit-accurate simulation and emulated radiation-pattern measurements.*
 
+### Status of each contribution in this repository
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | Implemented. II = 1 on every sample-rate loop, about 1 sample/clock in RTL co-simulation | [results/hls/summary.md](../results/hls/summary.md), [results/cpu_baseline.md](../results/cpu_baseline.md) |
+| 2 | Implemented. Shared NCO; source drift cancels in the emulated pattern test | [results/emulated_pattern.md](../results/emulated_pattern.md) |
+| 3 | Done as a one-at-a-time bit-width sweep per stage. Main finding: the NCO error (0.036° per channel) cancels in the ratio, which leaves a floor of about 0.0025° set by the output format. | [results/bitwidth_sweep.md](../results/bitwidth_sweep.md) |
+| 4 | Done. Monte Carlo agrees with σ = √(κ/(N·SNR)), plus the 0.0027° output-format phase floor, within a ratio of 0.89–1.12 in all 21 (SNR, M) configurations. The planning table converts this into pattern measurement time. | [results/noise_vs_averaging.md](../results/noise_vs_averaging.md) |
+| 5 | Done | this repository |
+| 6 | Done with a 4-element array model (instead of a dipole or horn) because it has nulls and phase jumps | [results/emulated_pattern.md](../results/emulated_pattern.md) |
+| 7 | Not done (no board) | — |
+
 ---
 
 ## 4. Next steps for the literature review

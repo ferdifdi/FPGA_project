@@ -19,3 +19,10 @@ __pycache__/
 # OS / editor
 .DS_Store
 .vscode/
+
+# Build products (regenerate with make)
+build/
+
+# Evidence logs in results/ ARE committed
+!results/**/*.log
+!results/*.log

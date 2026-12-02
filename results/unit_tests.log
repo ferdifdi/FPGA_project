@@ -1,0 +1,9 @@
+Unit tests (settle=8, log2m=4, points=2, 3072 samples/point)
+  nco           12288 values checked, 0 mismatches -> PASS
+  mixer         24578 values checked, 0 mismatches -> PASS
+  cic             384 values checked, 0 mismatches -> PASS
+  fir             194 values checked, 0 mismatches -> PASS
+  averager         20 values checked, 0 mismatches -> PASS
+  cordic         1428 values checked, 0 mismatches -> PASS
+ALL UNIT TESTS PASSED
+INFO [HLS SIM]: The maximum depth reached by any hls::stream() instance in the design is 6144
